@@ -15,7 +15,8 @@ the CLI and the skill link.
 
 or, while developing side by side, `.package(path: "../msp")`. Add
 `.product(name: "MSP", package: "msp")` to the target that holds the app
-code. macOS 12+, Swift tools 5.9.
+code. macOS 12+, Swift tools 5.9. [CHANGELOG.md](CHANGELOG.md) lists what
+each tag changed.
 
 ## How it fits together
 
