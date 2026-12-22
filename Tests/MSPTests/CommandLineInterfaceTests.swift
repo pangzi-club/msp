@@ -32,17 +32,28 @@ struct CommandLineInterfaceTests {
             CLI.Command(
                 name: "list", usage: "list [--json]",
                 summary: "Print every folder as name<TAB>path.",
-                risk: .read, aliases: ["--list"]
+                risk: .read, aliases: ["--list"], positionals: 0...0
             ) { _ in exit(0) },
             CLI.Command(
                 name: "echo", usage: "echo <text> [-n N] [--mode M] [--json]",
                 summary: "Echo the text.",
-                risk: .read, acceptsLimit: true, options: ["mode"]
+                risk: .read, acceptsLimit: true, options: [CLI.Option("mode")], positionals: 1...1
             ) { _ in exit(0) },
             CLI.Command(
                 name: "add", usage: "add <path>",
                 summary: "Add a folder.",
-                risk: .local
+                risk: .local, positionals: 1...1
+            ) { _ in exit(0) },
+            CLI.Command(
+                name: "write", usage: "write [--title T] [--body <text> | --body-file <path>]",
+                summary: "Write with options.",
+                risk: .local,
+                options: [
+                    CLI.Option("title", allowsEmpty: true, needs: "a title"),
+                    CLI.Option("body", needs: "text", group: "body"),
+                    CLI.Option("body-file", needs: "a path, or - for stdin", group: "body"),
+                ],
+                positionals: 0...2
             ) { _ in exit(0) },
         ])
         return cli
@@ -56,7 +67,7 @@ struct CommandLineInterfaceTests {
         let cli = makeCLI()
         let names = cli.commands.map(\.name)
         #expect(Set(names).count == names.count)
-        #expect(names == ["help", "skill", "version", "doctor", "list", "echo", "add"])
+        #expect(names == ["help", "skill", "version", "doctor", "list", "echo", "add", "write"])
         for command in cli.commands {
             #expect(command.usage.hasPrefix(command.name))
             #expect(command.summary.isEmpty == false)
@@ -104,7 +115,7 @@ struct CommandLineInterfaceTests {
         #expect(echo.option("mode") == "dark")
         #expect(echo.option("other") == nil)
 
-        guard case .run(let limited) = cli.parse(["TestApp", "echo", "--limit", "2"]) else {
+        guard case .run(let limited) = cli.parse(["TestApp", "echo", "hi", "--limit", "2"]) else {
             Issue.record("--limit should run echo")
             return
         }
@@ -119,8 +130,39 @@ struct CommandLineInterfaceTests {
         #expect(cli.parse(["TestApp", "echo", "-n"]) == .invalid("-n needs a positive number"))
         #expect(cli.parse(["TestApp", "echo", "-n", "0"]) == .invalid("-n needs a positive number"))
         #expect(cli.parse(["TestApp", "echo", "-n", "x"]) == .invalid("-n needs a positive number"))
-        #expect(cli.parse(["TestApp", "list", "--mode", "x"]) == .invalid("unknown option --mode for list"))
+        #expect(cli.parse(["TestApp", "list", "--mode", "x"]) == .invalid("list does not take --mode"))
+        #expect(cli.parse(["TestApp", "list", "--body", "x"]) == .invalid("list does not take --body"))
         #expect(cli.parse(["TestApp", "echo", "--mode"]) == .invalid("--mode needs a value"))
+        #expect(cli.parse(["TestApp", "echo", "--mode", ""]) == .invalid("--mode needs a value"))
+    }
+
+    @Test func positionalCountsAreUsageErrors() {
+        let cli = makeCLI()
+        #expect(cli.parse(["TestApp", "echo"]) == .invalid("echo needs an argument"))
+        #expect(cli.parse(["TestApp", "echo", "a", "b"]) == .invalid("echo takes only one argument"))
+        #expect(cli.parse(["TestApp", "list", "x"]) == .invalid("list takes no arguments"))
+        #expect(cli.parse(["TestApp", "write", "a", "b", "c"]) == .invalid("write takes at most 2 arguments"))
+        #expect(cli.parse(["TestApp", "help", "a", "b"]) == .invalid("help takes only one argument"))
+        guard case .run(let write) = cli.parse(["TestApp", "write", "a", "b"]) else {
+            Issue.record("two positionals are fine for write")
+            return
+        }
+        #expect(write.arguments == ["a", "b"])
+    }
+
+    @Test func optionsWithAliasesEmptyValuesAndGroups() {
+        let cli = makeCLI()
+        guard case .run(let write) = cli.parse(["TestApp", "write", "--title", "", "--body-file", "-"]) else {
+            Issue.record("write should run")
+            return
+        }
+        #expect(write.option("title") == "")
+        #expect(write.option("body-file") == "-")
+        #expect(write.option("body") == nil)
+        #expect(cli.parse(["TestApp", "write", "--body", "x", "--body-file", "y"]) == .invalid("--body and --body-file can only be given once"))
+        #expect(cli.parse(["TestApp", "write", "--body-file", "y", "--body", "x"]) == .invalid("--body and --body-file can only be given once"))
+        #expect(cli.parse(["TestApp", "write", "--title"]) == .invalid("--title needs a title"))
+        #expect(cli.parse(["TestApp", "write", "--body-file"]) == .invalid("--body-file needs a path, or - for stdin"))
     }
 
     @Test func unknownArgumentsFallThroughToTheGui() {

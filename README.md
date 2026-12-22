@@ -10,7 +10,7 @@ the CLI and the skill link.
 ## Install
 
 ```swift
-.package(url: "https://github.com/pangzi-club/msp.git", from: "0.1.0")
+.package(url: "https://github.com/pangzi-club/msp.git", from: "0.1.1")
 ```
 
 or, while developing side by side, `.package(path: "../msp")`. Add
@@ -156,9 +156,11 @@ handler; the reply is written when the handler returns.
 ### Wiring
 
 ```swift
+public typealias AgentServer = AgentSocketServer<AgentRequest>
+
 @main
 struct DemoExplorerApp: App {
-    @StateObject private var agentServer = AgentSocketServer(for: .app)
+    @StateObject private var agentServer = AgentServer(for: .app)
 
     init() {
         AgentCLI.shared.handleIfNeeded()
@@ -180,13 +182,20 @@ struct DemoExplorerApp: App {
 Install the handler from the scene that owns the stores, so requests still
 work while the main window is closed. `AgentSocketServer` is an
 `ObservableObject` that publishes `isListening`, `socketURL` and
-`connectionCount` for the UI.
+`connectionCount` for the UI. The typealias pins the request type, so
+`AgentServer(for: .app)` and `AgentServer(socketURL:)` need no generic
+argument; `init(for:)` alone cannot infer one.
 
 ### The CLI
 
 The registry drives parsing, `help` and the `skill` guide, so a command added
-to the table is everywhere at once. `--json` is universal; `-n N` and
-`--<option> <value>` only when the command declares them.
+to the table is everywhere at once. `--json` is universal; `-n N` and the
+`--<option> <value>` flags only when the command declares them. An `Option`
+may carry aliases (`-l` for `--language`), allow an empty value
+(`--title ""` clears a title) and belong to a group whose members are
+mutually exclusive (`--body` / `--body-file`). `positionals` bounds the
+argument count with the same wording everywhere (`get needs an argument`,
+`list takes no arguments`).
 
 ```swift
 enum AgentCLI {
@@ -196,12 +205,22 @@ enum AgentCLI {
             CommandLineInterface.Command(
                 name: "list", usage: "list [--json]",
                 summary: "Print every folder as name<TAB>path, in sidebar order.",
-                risk: .read, aliases: ["--list"]
+                risk: .read, aliases: ["--list"], positionals: 0...0
             ) { invocation in list(invocation) },
+            CommandLineInterface.Command(
+                name: "update", usage: "update <article> [--language <lang>] [--title <title>]",
+                summary: "Edit a version's title.",
+                risk: .local,
+                options: [
+                    .init("language", aliases: ["-l"], needs: "a language code"),
+                    .init("title", allowsEmpty: true, needs: "a title"),
+                ],
+                positionals: 1...1
+            ) { invocation in update(invocation) },
             CommandLineInterface.Command(
                 name: "select", usage: "select <folder>",
                 summary: "Open the folder in the app and bring its window forward.",
-                risk: .local
+                risk: .local, positionals: 1...1
             ) { invocation in select(invocation) },
         ])
         return cli
@@ -235,8 +254,9 @@ enum AgentCLI {
 
 `call` connects (launching the app when nothing listens), checks the protocol,
 sends the request and prints and exits on every failure; `decode` turns the
-payload into a reply type. The `skill` guide ends with a sentinel line so a
-reader can detect truncation.
+payload into a reply type; `invocation.option("language")` reads a declared
+option. The `skill` guide ends with a sentinel line so a reader can detect
+truncation.
 
 ### The skill
 

@@ -13,14 +13,39 @@ public final class CommandLineInterface: @unchecked Sendable {
         public static let local = Risk("local")
     }
 
+    public struct Option: Hashable, Sendable {
+        public let name: String
+        public var aliases: [String]
+        public var allowsEmpty: Bool
+        public var needs: String
+        public var group: String?
+
+        public init(
+            _ name: String,
+            aliases: [String] = [],
+            allowsEmpty: Bool = false,
+            needs: String = "a value",
+            group: String? = nil
+        ) {
+            self.name = name
+            self.aliases = aliases
+            self.allowsEmpty = allowsEmpty
+            self.needs = needs
+            self.group = group
+        }
+
+        public var flag: String { "--\(name)" }
+    }
+
     public struct Command: Identifiable {
         public let name: String
         public let usage: String
         public let summary: String
         public let risk: Risk
         public var acceptsLimit: Bool
-        public var options: [String]
+        public var options: [Option]
         public var aliases: [String]
+        public let positionals: ClosedRange<Int>
         public let run: (Invocation) -> Never
 
         public init(
@@ -29,8 +54,9 @@ public final class CommandLineInterface: @unchecked Sendable {
             summary: String,
             risk: Risk,
             acceptsLimit: Bool = false,
-            options: [String] = [],
+            options: [Option] = [],
             aliases: [String] = [],
+            positionals: ClosedRange<Int> = 0...Int.max,
             run: @escaping (Invocation) -> Never
         ) {
             self.name = name
@@ -40,10 +66,15 @@ public final class CommandLineInterface: @unchecked Sendable {
             self.acceptsLimit = acceptsLimit
             self.options = options
             self.aliases = aliases
+            self.positionals = positionals
             self.run = run
         }
 
         public var id: String { name }
+
+        func option(named token: String) -> Option? {
+            options.first { token == $0.flag || $0.aliases.contains(token) }
+        }
     }
 
     public struct Invocation: Equatable {
@@ -141,22 +172,22 @@ public final class CommandLineInterface: @unchecked Sendable {
             Command(
                 name: "help", usage: "help [command]",
                 summary: "Show usage for every command, or for one.",
-                risk: .read, aliases: ["-h", "--help"]
+                risk: .read, aliases: ["-h", "--help"], positionals: 0...1
             ) { [unowned self] in help($0) },
             Command(
                 name: "skill", usage: "skill",
                 summary: "Print the agent usage guide for this version.",
-                risk: .read
+                risk: .read, positionals: 0...0
             ) { [unowned self] _ in print(skillText()); exit(0) },
             Command(
                 name: "version", usage: "version",
                 summary: "Print the app and protocol versions.",
-                risk: .read
+                risk: .read, positionals: 0...0
             ) { [unowned self] _ in print(versionLine()); exit(0) },
             Command(
                 name: "doctor", usage: "doctor",
                 summary: "Diagnose the link to the running app: socket, listener, \(identity.commandName) command.",
-                risk: .read
+                risk: .read, positionals: 0...0
             ) { [unowned self] _ in doctor() },
         ]
     }
@@ -188,12 +219,17 @@ public final class CommandLineInterface: @unchecked Sendable {
                 }
                 limit = number
             default:
-                if token.hasPrefix("--"), command.options.contains(String(token.dropFirst(2))) {
-                    let name = String(token.dropFirst(2))
-                    guard let value = iterator.next(), !value.isEmpty else {
-                        return .invalid("\(token) needs a value")
+                if let option = command.option(named: token) {
+                    if let group = option.group,
+                       command.options.contains(where: { options[$0.name] != nil && $0.group == group }) {
+                        return .invalid(exclusionMessage(group: group, on: command))
                     }
-                    options[name] = value
+                    guard let value = iterator.next(), !value.isEmpty || option.allowsEmpty else {
+                        return .invalid("\(token) needs \(option.needs)")
+                    }
+                    options[option.name] = value
+                } else if commands.contains(where: { $0.option(named: token) != nil }) {
+                    return .invalid("\(command.name) does not take \(token)")
                 } else if token.hasPrefix("-"), token.count > 1 {
                     return .invalid("unknown option \(token) for \(command.name)")
                 } else {
@@ -201,7 +237,32 @@ public final class CommandLineInterface: @unchecked Sendable {
                 }
             }
         }
+        if let issue = positionalIssue(command, count: positionals.count) {
+            return .invalid(issue)
+        }
         return .run(Invocation(command: command, arguments: positionals, json: json, limit: limit, options: options))
+    }
+
+    private func positionalIssue(_ command: Command, count: Int) -> String? {
+        if count < command.positionals.lowerBound {
+            return command.positionals == 1...1
+                ? "\(command.name) needs an argument"
+                : "\(command.name) needs at least \(command.positionals.lowerBound) arguments"
+        }
+        if count > command.positionals.upperBound {
+            switch command.positionals.upperBound {
+            case 0: return "\(command.name) takes no arguments"
+            case 1: return "\(command.name) takes only one argument"
+            default: return "\(command.name) takes at most \(command.positionals.upperBound) arguments"
+            }
+        }
+        return nil
+    }
+
+    private func exclusionMessage(group: String, on command: Command) -> String {
+        let flags = command.options.filter { $0.group == group }.map(\.flag)
+        let names = flags.dropLast().joined(separator: ", ") + " and " + (flags.last ?? group)
+        return "\(names) can only be given once"
     }
 
     public func handleIfNeeded(_ arguments: [String] = CommandLine.arguments) {
@@ -442,6 +503,12 @@ public final class CommandLineInterface: @unchecked Sendable {
         exit(code)
     }
 
+    public func failUsage(_ message: String) -> Never {
+        printError(message)
+        printError("Run \(binaryName()) help for usage.")
+        exit(ExitCode.usage)
+    }
+
     public func printError(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
@@ -482,4 +549,3 @@ public final class CommandLineInterface: @unchecked Sendable {
         return isDirectory.boolValue ? nil : .notADirectory
     }
 }
-
