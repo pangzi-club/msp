@@ -18,6 +18,103 @@ or, while developing side by side, `.package(path: "../msp")`. Add
 code. macOS 12+, Swift tools 5.9. [CHANGELOG.md](CHANGELOG.md) lists what
 each tag changed.
 
+## Migrating an app that carries its own copy
+
+The package was extracted from apps that shipped these files, so an app with
+`AgentSocket.swift`, `AgentSkillLink.swift`, `AgentProtocol.swift`,
+`AppBundle.swift` and `CommandLineInterface.swift` moves onto it in one
+pass. The five files and the tests that covered them (`AgentProtocolTests`,
+`AgentSkillLinkTests`) go: they are the same code as the package's, and two
+copies of `AgentSocketServer` / `AgentFailure` cannot be imported together.
+
+1. `Package.swift`: add the package above and
+   `.product(name: "MSP", package: "msp")` to the library, the executable
+   and the test target.
+2. `AppInfo.swift`: add `build`, `commandName` and `skillName` next to
+   `displayName`, `bundleID` and `version` — plain single-line string
+   literals, scripts read them.
+3. Write `Agent/AgentProtocol.swift` from the skeleton below. It is the old
+   `AgentProtocol.swift` minus the transport: only the methods, params and
+   refusal codes remain, declared on the package's types.
+4. Write `Agent/AgentCLI.swift`: the old command table and guide prose on
+   the registry (see [The CLI](#the-cli)). `{cli}` stands for the command
+   name in prose.
+5. Wire it as in [Wiring](#wiring): `AgentServer(for: .app)` in the app,
+   `AgentCLI.shared.handleIfNeeded()` and `installCommandLinkIfNeeded()` in
+   `init`, `provide { await handler.handle($0) }` where the stores live,
+   `AgentSkillLink.state / install / remove(for: .app, in: .module)` in
+   Settings. `select` only selects; `show` raises.
+6. Keep the tests that exercise app logic (the handler, CLI parsing and
+   rendering, the real-socket round trip) and drop the ones that only
+   exercised the deleted files. Add a bundled-skill test that reads
+   `SKILL.md` through `AgentSkillLink.skillDirectory(for: .app, in: .module)`.
+7. Add a "Where it connects" section to `SKILL.md` naming the socket path,
+   and point `README.md` and `AGENTS.md` at the package instead of the
+   deleted files.
+
+Then `swift test` outside the sandbox, `make install`, and a run of the real
+CLI against the installed app. If the app's own protocol major differed from
+the package's, a still-running old copy answers with a relaunch hint once.
+
+### Skeleton for `Agent/AgentProtocol.swift`
+
+```swift
+import Foundation
+import MSP
+
+public extension AppIdentity {
+    static var app: AppIdentity {
+        AppIdentity(
+            displayName: AppInfo.displayName,
+            bundleID: AppInfo.bundleID,
+            version: AppInfo.version,
+            build: AppInfo.build,
+            commandName: AppInfo.commandName,
+            skillName: AppInfo.skillName
+        )
+    }
+}
+
+public enum AgentCode {
+    public static let unknownThing = -32002
+}
+
+public extension AgentFailure {
+    static let unknownThing = AgentFailure(code: AgentCode.unknownThing, reason: "unknown-thing", message: "No thing matches")
+}
+
+public enum AgentMethod: String, RPCMethod {
+    case ping, snapshot, select, show
+}
+
+public struct AgentParams: RPCParams {
+    public var thing: String?
+
+    public init() {}
+
+    public init(thing: String? = nil) {
+        self.thing = thing
+    }
+}
+
+public typealias AgentRequest = RPCRequest<AgentMethod, AgentParams>
+
+public typealias AgentServer = AgentSocketServer<AgentRequest>
+
+public extension AgentRequest {
+    init(method: AgentMethod, thing: String? = nil) {
+        self.init(method: method, params: AgentParams(thing: thing))
+    }
+}
+```
+
+The glue is about 25 lines: `AppIdentity.app` hands the app's constants to
+the package (the library never reads `AppInfo` itself), the two typealiases
+name the request and the server bound to it (`init(for:)` cannot infer a
+generic), `init()` lets the package decode a request without `params`, and
+the convenience inits keep call sites short. Everything else in the file is
+the app's own surface.
+
 ## How it fits together
 
 - One binary, two faces. `CommandLineInterface.handleIfNeeded()` runs in the
