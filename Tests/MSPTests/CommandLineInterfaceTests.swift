@@ -217,6 +217,24 @@ struct CommandLineInterfaceTests {
         #expect(cli.versionLine() == "TestApp 0.3 (agent protocol \(AgentProtocolVersion.description), JSON-RPC 2.0)")
     }
 
+    @Test func guideProseNamesTheCommandThroughThePlaceholder() {
+        let cli = CLI(
+            identity: testIdentity,
+            guide: CLI.Guide(
+                about: "Operate TestApp. Run {cli} list first.",
+                sections: [.init(title: "Addressing a folder", body: "By name when unique ({cli} status demo).")],
+                refusals: [.init(.notPermitted, "{cli} refuses: not permitted")]
+            ),
+            socketURL: makeSocketURL()
+        )
+        let binary = cli.binaryName()
+        let guide = cli.skillText()
+        #expect(guide.contains("Run \(binary) list first."))
+        #expect(guide.contains("By name when unique (\(binary) status demo)."))
+        #expect(guide.contains("{cli}") == false)
+        #expect(cli.message(for: .notPermitted) == "\(binary) refuses: not permitted")
+    }
+
     @Test func refusalMessages() {
         let cli = makeCLI()
         let unknown = AgentFailure(code: -32002, reason: "unknown-folder", message: "No folder matches")

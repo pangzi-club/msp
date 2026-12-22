@@ -10,7 +10,7 @@ the CLI and the skill link.
 ## Install
 
 ```swift
-.package(url: "https://github.com/pangzi-club/msp.git", from: "0.1.1")
+.package(url: "https://github.com/pangzi-club/msp.git", from: "0.1.2")
 ```
 
 or, while developing side by side, `.package(path: "../msp")`. Add
@@ -36,6 +36,11 @@ code. macOS 12+, Swift tools 5.9.
 - "Nothing listens" is decided by errno. Only `ENOENT` / `ECONNREFUSED` (and
   the not-a-socket variants) may clear a stale file or launch the app; any
   other errno, such as `EPERM` under a sandbox, fails fast as *blocked*.
+- A missing app is launched with `open -g`: it comes up in the background,
+  window and all, without pulling focus from what the user is doing. The app
+  side follows the same convention — `select` changes the selection and at
+  most reopens a closed window; a separate `show` method is the explicit
+  request to bring the app to the front.
 - Exit codes: 0 ok · 1 bad input or failed operation · 2 app unreachable or
   timed out · 3 refused by the app · 64 usage error.
 
@@ -86,7 +91,7 @@ unchanged and a method reads only what it needs.
 
 ```swift
 enum AgentMethod: String, RPCMethod {
-    case ping, snapshot, files, select, add, remove
+    case ping, snapshot, files, select, show, add, remove
 }
 
 struct AgentParams: RPCParams {
@@ -110,18 +115,16 @@ extension AgentRequest {
 ```
 
 Replies are plain `Codable` types; dates travel as ISO 8601 through
-`JSONCoding`. The handler returns `.encoded(value)` or `.failure(...)`:
+`JSONCoding`. The handler returns `.encoded(value)` or `.failure(...)`.
+`ping` replies with the library's own `Hello`:
 
 ```swift
-struct Hello: Codable, Equatable {
-    let appVersion: String
-    let protocolVersion: String
-    let pid: Int32
-}
-
 @MainActor
 struct AgentRequestHandler {
     var folders: () -> [Folder] = { [] }
+    /// Opens a folder in the window without pulling focus.
+    var selectFolder: (Folder) -> Void = { _ in }
+    /// Brings the main window to the front.
     var showWindow: () -> Void = {}
 
     func handle(_ request: AgentRequest) async -> Result<Data, AgentFailure> {
@@ -136,8 +139,11 @@ struct AgentRequestHandler {
             guard let folder = resolve(request.folder) else {
                 return .failure(.unknownFolder)
             }
-            showWindow()
+            selectFolder(folder)
             return .encoded(SelectResult(ok: true, detail: "selected", path: folder.path))
+        case .show:
+            showWindow()
+            return .encoded(SelectResult(ok: true, detail: "shown", path: nil))
         default:
             return .failure(.unknownRequest)
         }
@@ -152,6 +158,28 @@ extension AgentFailure {
 Handlers run on the main actor, where the stores live. Blocking work (git, a
 slow directory) hops off with `await Task.detached { ... }.value` inside the
 handler; the reply is written when the handler returns.
+
+**Focus.** An agent's call must never pull the user out of what they are
+doing, so `select` only changes the selection and at most reopens a window
+the user closed; `show` is what brings the app forward when the user should
+look. Wire the two closures from the scene that owns the selection:
+
+```swift
+handler.selectFolder = { folder in
+    selection = folder.id
+    reopenMainWindowIfNeeded()
+}
+handler.showWindow = {
+    reopenMainWindowIfNeeded()
+    NSApplication.shared.activate(ignoringOtherApps: true)
+    NSApplication.shared.windows.first(where: \.canBecomeMain)?.makeKeyAndOrderFront(nil)
+}
+
+func reopenMainWindowIfNeeded() {
+    let visible = NSApplication.shared.windows.contains { $0.isVisible && $0.canBecomeMain }
+    if !visible { openWindow(id: "main") }
+}
+```
 
 ### Wiring
 
@@ -219,9 +247,14 @@ enum AgentCLI {
             ) { invocation in update(invocation) },
             CommandLineInterface.Command(
                 name: "select", usage: "select <folder>",
-                summary: "Open the folder in the app and bring its window forward.",
+                summary: "Open the folder in the app without pulling focus; reopens a closed window.",
                 risk: .local, positionals: 1...1
             ) { invocation in select(invocation) },
+            CommandLineInterface.Command(
+                name: "show", usage: "show",
+                summary: "Bring the main window to the front.",
+                risk: .local, positionals: 0...0
+            ) { _ in show() },
         ])
         return cli
     }()
@@ -251,6 +284,10 @@ enum AgentCLI {
     )
 }
 ```
+
+`{cli}` in the about line, a section body or a refusal message becomes the
+name the user types (`{cli} status demo` → `democtl status demo`), so the
+prose never hardcodes the command.
 
 `call` connects (launching the app when nothing listens), checks the protocol,
 sends the request and prints and exits on every failure; `decode` turns the
@@ -307,7 +344,7 @@ queue because the server routes every request through the main actor.
 | `Sources/MSP/SocketFileDescriptor.swift` | POSIX connect, bind, read and write |
 | `Sources/MSP/AgentSocketListener.swift` | accept loop, line reassembly, protocol errors answered on its own queue |
 | `Sources/MSP/AgentSocketServer.swift` | `@MainActor` observable server that routes to the handler |
-| `Sources/MSP/AgentSocketClient.swift` | one-shot client: ping check, request, launch when nothing listens |
+| `Sources/MSP/AgentSocketClient.swift` | one-shot client: ping check, request, background launch when nothing listens |
 | `Sources/MSP/AgentSkillLink.swift` | `~/.agents/skills` link: state, install, remove |
 | `Sources/MSP/CommandLineInterface.swift` | command registry, parsing, `help`, `skill`, `version`, `doctor`, links, exit codes |
 

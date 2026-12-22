@@ -356,15 +356,20 @@ public final class CommandLineInterface: @unchecked Sendable {
         var blocks = [
             "[\(command):skill] \(command) usage guide v\(identity.version) (macos)",
             "# \(command)",
-            "\(guide.about) \(binary) is the same binary in CLI mode: every command except help, skill, version and doctor connects to the running app over a Unix socket in the user's Application Support directory and the app does the work. If the app is not running, the first command launches it (allow a few seconds). Each call is one process; state lives in the app, never between calls.",
+            "\(expandingCLI(guide.about)) \(binary) is the same binary in CLI mode: every command except help, skill, version and doctor connects to the running app over a Unix socket in the user's Application Support directory and the app does the work. If the app is not running, the first command launches it in the background (allow a few seconds). Each call is one process; state lives in the app, never between calls.",
             "Run \(binary) <command>. Pass --json to read a command's reply as pretty JSON instead of the text layout.",
             "Every command that talks to the app must run outside the agent sandbox: the sandbox blocks the local socket. If a command reports that the socket is blocked, retry it with Full Access — the note in its output says so.",
         ]
-        blocks += guide.sections.map { "## \($0.title)\n\($0.body)" }
+        blocks += guide.sections.map { "## \($0.title)\n\(expandingCLI($0.body))" }
         blocks.append("## Commands\n\(rows.joined(separator: "\n"))")
         blocks.append("## Exit codes\n0 ok · 1 bad input or failed operation · 2 app unreachable or timed out · 3 refused by the app (\(refusals)) · 64 usage error.")
         blocks.append("[\(command):skill] end of guide v\(identity.version)")
         return blocks.joined(separator: "\n\n")
+    }
+
+    /// `{cli}` in guide prose becomes the name the user types.
+    func expandingCLI(_ text: String) -> String {
+        text.replacingOccurrences(of: "{cli}", with: binaryName())
     }
 
     public func versionLine() -> String {
@@ -458,8 +463,10 @@ public final class CommandLineInterface: @unchecked Sendable {
     }
 
     public func message(for failure: AgentFailure) -> String {
-        let text = guide.refusals.first { $0.failure.reason == failure.reason }?.message(failure)
-            ?? "refused: \(failure.message)"
+        let text = expandingCLI(
+            guide.refusals.first { $0.failure.reason == failure.reason }?.message(failure)
+                ?? "refused: \(failure.message)"
+        )
         if let candidates = failure.candidates, !candidates.isEmpty {
             return text + "\n" + candidates.map { "  \($0)" }.joined(separator: "\n")
         }

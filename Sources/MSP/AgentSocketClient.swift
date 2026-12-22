@@ -135,7 +135,9 @@ public enum AgentSocketClient {
         let process = Process()
         if let bundle = AppBundle.current {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            process.arguments = [bundle.bundleURL.path]
+            // -g keeps the launched app in the background: an agent's call
+            // must not pull the window over what the user is doing.
+            process.arguments = ["-g", bundle.bundleURL.path]
         } else {
             process.executableURL = Bundle.main.executableURL
             process.arguments = []
