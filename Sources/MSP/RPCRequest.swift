@@ -36,14 +36,11 @@ public struct RPCRequest<Method: RPCMethod, Params: RPCParams>: RPCRequestConver
             "id": id.anyValue,
             "method": method.rawValue,
         ]
-        if let encoded = try? JSONEncoder().encode(params),
-           let decoded = try? JSONSerialization.jsonObject(with: encoded) {
+        if let encoded = JSONCoding.encode(params),
+           let decoded = JSONCoding.jsonObject(from: encoded) {
             object["params"] = decoded
         }
-        guard let body = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) else {
-            return nil
-        }
-        return LineCodec.framed(body)
+        return JSONCoding.data(withJSONObject: object).flatMap(LineCodec.framed)
     }
 
     public static func decode(line: Data) -> Result<(id: JSONRPCID?, request: RPCRequest), JSONRPCDecoder.Failure> {

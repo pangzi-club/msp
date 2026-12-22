@@ -65,7 +65,7 @@ public enum JSONRPCDecoder {
         func refused(_ id: JSONRPCID?, _ failure: AgentFailure) -> Failure {
             Failure(id: id, failure: failure)
         }
-        guard let parsed = try? JSONSerialization.jsonObject(with: line) else {
+        guard let parsed = JSONCoding.jsonObject(from: line) else {
             return .failure(refused(nil, .parseError))
         }
         guard let dictionary = parsed as? [String: Any] else {
@@ -89,7 +89,7 @@ public enum JSONRPCDecoder {
     }
 
     public static func outcome(from line: Data, id expected: JSONRPCID) -> Outcome {
-        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+        guard let object = JSONCoding.dictionary(from: line),
               let raw = object["id"], let id = JSONRPCID(raw), id == expected else {
             return .other
         }
@@ -97,7 +97,7 @@ public enum JSONRPCDecoder {
             return .failure(failure(from: error))
         }
         guard let result = object["result"],
-              let data = try? JSONSerialization.data(withJSONObject: result) else {
+              let data = JSONCoding.data(withJSONObject: result) else {
             return .failure(.internalError.with(detail: "the response carries neither result nor error"))
         }
         return .result(data)
@@ -117,8 +117,8 @@ public enum JSONRPCDecoder {
 
 enum JSONRPCResponse {
     static func result(_ payload: Data, id: JSONRPCID?) -> Data? {
-        guard let object = try? JSONSerialization.jsonObject(with: payload) else { return nil }
-        return encode([
+        guard let object = JSONCoding.jsonObject(from: payload) else { return nil }
+        return JSONCoding.data(withJSONObject: [
             "jsonrpc": "2.0",
             "id": (id ?? .null).anyValue,
             "result": object,
@@ -129,15 +129,11 @@ enum JSONRPCResponse {
         var data: [String: Any] = ["reason": failure.reason]
         if let detail = failure.detail { data["detail"] = detail }
         if let candidates = failure.candidates { data["candidates"] = candidates }
-        return encode([
+        return JSONCoding.data(withJSONObject: [
             "jsonrpc": "2.0",
             "id": (id ?? .null).anyValue,
             "error": ["code": failure.code, "message": failure.message, "data": data],
         ])
-    }
-
-    private static func encode(_ object: [String: Any]) -> Data? {
-        try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 }
 

@@ -105,7 +105,7 @@ struct AgentSkillLinkTests {
         let link = Link.linkURL(for: testIdentity, home: fixture.home)
         try Link.link(skill: fixture.skill, at: link, fileManager: fixture.fileManager)
 
-        try Link.deleteItem(at: link, fileManager: fixture.fileManager)
+        try SymbolicLink.remove(link, fileManager: fixture.fileManager)
 
         #expect(Link.state(skill: fixture.skill, at: link) == .notInstalled)
         #expect(fixture.fileManager.fileExists(atPath: fixture.skill.appendingPathComponent("SKILL.md").path))

@@ -337,9 +337,10 @@ queue because the server routes every request through the main actor.
 | --- | --- |
 | `Sources/MSP/AppIdentity.swift` | display name, bundle id, versions, CLI command and skill name every other piece reads |
 | `Sources/MSP/AppBundle.swift` | the real bundle behind a symlinked binary |
+| `Sources/MSP/SymbolicLink.swift` | read, replace and remove symlinks without following them; shared by the command link, the skill link and `AppBundle` |
 | `Sources/MSP/AgentProtocol.swift` | protocol version, error codes, `AgentFailure` |
 | `Sources/MSP/JSONRPC.swift` | request ids, envelope decoding, responses, line framing |
-| `Sources/MSP/JSONCoding.swift` | ISO 8601 encode / decode and pretty printing for replies |
+| `Sources/MSP/JSONCoding.swift` | ISO 8601 encode / decode, pretty printing, and the JSON object coding the wire uses |
 | `Sources/MSP/RPCRequest.swift` | `RPCMethod`, `RPCParams`, the generic `RPCRequest<Method, Params>` |
 | `Sources/MSP/AgentSocketPath.swift` | socket path, kernel limit, probe / stale rules |
 | `Sources/MSP/SocketFileDescriptor.swift` | POSIX connect, bind, read and write |

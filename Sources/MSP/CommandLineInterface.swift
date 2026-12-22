@@ -293,20 +293,12 @@ public final class CommandLineInterface: @unchecked Sendable {
         installCommandLink(executable: executable, in: bin, fileManager: fileManager)
     }
 
-    // A symlink is replaced even when its target is gone; a regular file or
-    // directory owns the name and is left alone for doctor to report.
     public func installCommandLink(executable: URL, in bin: URL, fileManager: FileManager = .default) {
-        let link = bin.appendingPathComponent(identity.commandName)
-        if let target = try? fileManager.destinationOfSymbolicLink(atPath: link.path),
-           target == executable.path {
-            return
-        }
-        if (try? fileManager.destinationOfSymbolicLink(atPath: link.path)) != nil {
-            try? fileManager.removeItem(at: link)
-        } else if fileManager.fileExists(atPath: link.path) {
-            return
-        }
-        try? fileManager.createSymbolicLink(at: link, withDestinationURL: executable)
+        _ = try? SymbolicLink.replace(
+            bin.appendingPathComponent(identity.commandName),
+            with: executable,
+            fileManager: fileManager
+        )
     }
 
     private func help(_ invocation: Invocation) -> Never {
@@ -424,17 +416,16 @@ public final class CommandLineInterface: @unchecked Sendable {
 
     public func linkState(_ link: URL, requiredFile: String? = nil, missingHint: String? = nil) -> String {
         let manager = FileManager.default
-        if let target = try? manager.destinationOfSymbolicLink(atPath: link.path) {
-            let targetURL = URL(fileURLWithPath: target, relativeTo: link.deletingLastPathComponent())
-                .standardizedFileURL
-            guard manager.fileExists(atPath: targetURL.path) else {
-                return "\(link.path) -> \(target) (missing target)"
+        if let destination = SymbolicLink.destination(of: link, fileManager: manager),
+           let target = SymbolicLink.target(of: link, fileManager: manager) {
+            guard manager.fileExists(atPath: target.path) else {
+                return "\(link.path) -> \(destination) (missing target)"
             }
             if let requiredFile,
-               !manager.fileExists(atPath: targetURL.appendingPathComponent(requiredFile).path) {
-                return "\(link.path) -> \(target) (missing \(requiredFile))"
+               !manager.fileExists(atPath: target.appendingPathComponent(requiredFile).path) {
+                return "\(link.path) -> \(destination) (missing \(requiredFile))"
             }
-            return "\(link.path) -> \(target)"
+            return "\(link.path) -> \(destination)"
         }
         if manager.fileExists(atPath: link.path) {
             return "\(link.path) (not a symlink)"

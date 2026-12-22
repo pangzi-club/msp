@@ -61,7 +61,7 @@ public enum AgentSkillLink {
         fileManager: FileManager = .default,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws {
-        try deleteItem(at: linkURL(for: identity, home: home), fileManager: fileManager)
+        try SymbolicLink.remove(linkURL(for: identity, home: home), fileManager: fileManager)
     }
 
     private static func installableSkillDirectory(for identity: AppIdentity, in bundle: Bundle) -> URL? {
@@ -75,29 +75,17 @@ public enum AgentSkillLink {
             at: link.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        if state(skill: skill, at: link, fileManager: fileManager) == .installed { return link }
-        try deleteItem(at: link, fileManager: fileManager)
+        if SymbolicLink.target(of: link, fileManager: fileManager) == skill.standardizedFileURL { return link }
+        // Replaces whatever sits there — a stale link, another copy, a
+        // hand-made directory — without following a link into the bundle.
+        try SymbolicLink.remove(link, fileManager: fileManager)
         try fileManager.createSymbolicLink(at: link, withDestinationURL: skill)
         return link
     }
 
-    // A symlink is unlinked with unlink(2) and never followed: the target
-    // lives inside the app bundle and must survive.
-    static func deleteItem(at url: URL, fileManager: FileManager = .default) throws {
-        if (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil {
-            guard unlink(url.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-        } else if fileManager.fileExists(atPath: url.path) {
-            try fileManager.removeItem(at: url)
-        }
-    }
-
     static func state(skill: URL, at link: URL, fileManager: FileManager = .default) -> State {
-        if let target = try? fileManager.destinationOfSymbolicLink(atPath: link.path) {
-            let resolved = URL(fileURLWithPath: target, relativeTo: link.deletingLastPathComponent())
-                .standardizedFileURL
-            return resolved.path == skill.standardizedFileURL.path ? .installed : .needsUpdate
+        if let target = SymbolicLink.target(of: link, fileManager: fileManager) {
+            return target.path == skill.standardizedFileURL.path ? .installed : .needsUpdate
         }
         return fileManager.fileExists(atPath: link.path) ? .needsUpdate : .notInstalled
     }

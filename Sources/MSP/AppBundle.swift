@@ -13,10 +13,8 @@ public enum AppBundle {
         guard let executable = main.executableURL else { return nil }
         var resolved = executable.resolvingSymlinksInPath()
         if resolved.path == executable.standardizedFileURL.path,
-           let target = try? FileManager.default.destinationOfSymbolicLink(atPath: executable.path) {
-            resolved = URL(fileURLWithPath: target, relativeTo: executable.deletingLastPathComponent())
-                .standardizedFileURL
-                .resolvingSymlinksInPath()
+           let target = SymbolicLink.target(of: executable) {
+            resolved = target.resolvingSymlinksInPath()
         }
         let candidate = resolved
             .deletingLastPathComponent()

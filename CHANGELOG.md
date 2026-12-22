@@ -3,6 +3,13 @@
 One entry per tag. The protocol major in `AgentProtocolVersion` moves only
 when the wire changes, so a new tag never requires more than a relaunch.
 
+## Unreleased
+
+- Internal cleanup, no API change: one `SymbolicLink` helper replaces the
+  symlink code copied into the skill link, the command link and `AppBundle`;
+  `JSONCoding` owns the wire's JSON object coding instead of three private
+  copies; the client's two ping paths share one `hello`.
+
 ## 0.1.2 — 2026-12-22
 
 - The client launches a missing app with `open -g`: it comes up in the

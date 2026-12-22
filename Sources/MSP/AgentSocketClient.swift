@@ -48,26 +48,28 @@ public enum AgentSocketClient {
     ) throws -> Hello {
         let descriptor = try connectToRunningApp(socketURL, launchTimeout: launchTimeout, launchesApp: launchesApp)
         defer { close(descriptor) }
+        return try hello(on: descriptor, timeout: timeout)
+    }
+
+    static func verifyProtocol(on descriptor: Int32) throws {
+        let reply: Hello
+        do {
+            reply = try hello(on: descriptor, timeout: pingTimeout)
+        } catch ClientError.timeout {
+            throw ClientError.silentListener
+        }
+        guard AgentProtocolVersion.major(of: reply.protocolVersion) == AgentProtocolVersion.major else {
+            throw ClientError.incompatibleProtocol(reply.protocolVersion)
+        }
+    }
+
+    /// The listener's answer to `ping`.
+    private static func hello(on descriptor: Int32, timeout: TimeInterval) throws -> Hello {
         let payload = try perform(line: pingLine, id: 1, on: descriptor, timeout: timeout)
         guard let hello = JSONCoding.decode(Hello.self, from: payload) else {
             throw ClientError.incompatibleProtocol("unknown")
         }
         return hello
-    }
-
-    static func verifyProtocol(on descriptor: Int32) throws {
-        let payload: Data
-        do {
-            payload = try perform(line: pingLine, id: 1, on: descriptor, timeout: pingTimeout)
-        } catch ClientError.timeout {
-            throw ClientError.silentListener
-        }
-        guard let hello = JSONCoding.decode(Hello.self, from: payload) else {
-            throw ClientError.incompatibleProtocol("unknown")
-        }
-        guard AgentProtocolVersion.major(of: hello.protocolVersion) == AgentProtocolVersion.major else {
-            throw ClientError.incompatibleProtocol(hello.protocolVersion)
-        }
     }
 
     private static func perform<Request: RPCRequestConvertible>(
